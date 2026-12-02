@@ -757,7 +757,7 @@ public class NameYearBean implements Serializable {
 		sb.append(", mainAwardsNominations=").append(mainAwardsNominations);
 		sb.append(", mainAwardsWins=").append(mainAwardsWins);
 		sb.append(", mainAwardsPrestigious_award=").append(mainAwardsPrestigious_award);
-		sb.append(", mainAwards=").append(mainAwards);
+//		sb.append(", mainAwards=").append(mainAwards);
 		sb.append('}');
 		return sb.toString();
 	}

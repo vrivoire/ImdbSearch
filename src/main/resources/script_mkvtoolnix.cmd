@@ -2,7 +2,7 @@
 chcp 65001
 SETLOCAL ENABLEDELAYEDEXPANSION
 
-set "DIRECTORY=Ted Lasso"
+set "DIRECTORY=Furia 2025"
 rem set "LANG=eng,fre"
 set "LANG=eng"
 rem set "LANG=fre"

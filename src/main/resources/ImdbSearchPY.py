@@ -10,14 +10,15 @@ import threading
 import traceback
 from datetime import datetime
 from pathlib import Path
-from queue import Queue
+from queue import Queue, Empty
 from threading import Thread
 from typing import Any
 
 import jmespath
 import jsonpickle
 import unicodedata
-from imdbinfo import get_movie, search_title, get_akas, WAFError
+from imdbinfo import get_movie, search_title, get_akas, WAFError, HTTPError
+from imdbinfo.locale import set_locale
 from imdbinfo.models import MovieDetail, MovieBriefInfo, SearchResult
 from imdbinfo.services import normalize_imdb_id, request_json_url, get_awards
 
@@ -84,7 +85,7 @@ def load_data(thread_index: int, path: str, title: str) -> str | None:
         if looking_year is None:
             search_result: SearchResult | None = search_title(title)
         else:
-            search_result: SearchResult | None = search_title(looking_title, looking_year, exact_match=True)
+            search_result: SearchResult | None = search_title(looking_title, looking_year, exact_match=False)
         if not search_result or not search_result.titles or len(search_result.titles) == 0:
             log.warning('exact match=True FAILED, tying loose')
             search_result: SearchResult | None = search_title(looking_title, looking_year, exact_match=False)
@@ -95,9 +96,8 @@ def load_data(thread_index: int, path: str, title: str) -> str | None:
             log.info(f'\t\tthread: {thread_index} {title}: len: {len(movies)}, {movies}')
             # Nice!!!!
             # [log.info(f'\t\t\t{movie}') for movie in movies]
-
             for movie in movies:
-                log.info(f'\t\tthread: {thread_index} {title}: {movie}')
+                log.info(f'\t\tIN LOOP thread: {thread_index} {title}: {movie}')
                 akas: list[str] = [cleanup_title(aka.title) for aka in get_akas(movie.imdb_id)['akas']]
                 akas.insert(0, cleanup_title(movie.title))
                 titles: set[str] = set(akas)
@@ -115,33 +115,22 @@ def load_data(thread_index: int, path: str, title: str) -> str | None:
                     ):
                         log.info(f'\t\tthread: {thread_index} {looking_title} --> kind: {kind}, is_series: {movie.is_series()}, len: {len(titles)}, found: {looking_title in titles}, {titles}')
                         found_year = looking_year is not None and movie.year == looking_year
-                        # log.info(f'found_year={found_year}')
                         r_accentes = remove_accents(looking_title)
                         log.info(f'looking_title = {looking_title}, r_accentes = {r_accentes}')
-                        # log.info(f'toto1={remove_accents(t) for t in titles}')
-                        # log.info(f'toto1={r_accentes in [remove_accents(t) for t in titles]}')
+
                         if r_accentes in [remove_accents(t) for t in titles]:
-                            # log.info(0)
                             if found_year and (movie.year == looking_year):
-                                # print(f'{path}/{title}')
-                                # print(os.path.isdir(f'{path}/{title}'))
-                                # log.info(1)
                                 if os.path.isdir(f'{path}/{title}') and movie.is_series():
-                                    # log.info(2)
                                     imdb_id = movie.imdb_id
                                     break
                                 elif not os.path.isdir(path + '/' + title) and not movie.is_series():
-                                    # log.info(3)
                                     imdb_id = movie.imdb_id
                                     break
                             else:
-                                # log.info(4)
                                 if os.path.isdir(path + '/' + title) and movie.is_series():
-                                    # log.info(5)
                                     imdb_id = movie.imdb_id
                                     break
                                 elif not os.path.isdir(path + '/' + title) and not movie.is_series():
-                                    # log.info(6)
                                     imdb_id = movie.imdb_id
                                     break
 
@@ -159,35 +148,42 @@ def load_data(thread_index: int, path: str, title: str) -> str | None:
 
 
 def cleanup_title(movie_title: str) -> str:
-    return (movie_title.lower().replace('\\', '').replace('/', '').replace(':', '').replace('?', '').replace('"', '')
+    return (movie_title.lower().replace('\\', '').replace('/', '').replace(':', '').replace('?', '').replace('"', '').replace('(', '').replace(')', '')
             .replace('<', '').replace('>', '').replace('|', '').replace('.', '').replace('  ', ' '))
 
 
 # https://github.com/tveronesi/imdbinfo/issues/141
-def get_fr_plot(imdb_id: str) -> str:
-    plots: set[str] = set()
-    imdb_id, lang = normalize_imdb_id(imdb_id)
-    raw_json: dict = request_json_url(f"https://www.imdb.com/{lang}/title/tt{imdb_id}/reference")
-    result = jmespath.search('props.pageProps.mainColumnData.plot.plotText.plainText', raw_json)
-    plots.add(result.replace('"', "'")) if result is not None else None
-    for locale in raw_json['locales']:
-        if locale.rfind('fr') != -1:
-            imdb_id, lang = normalize_imdb_id(imdb_id, locale.lower())
-            raw_json_fr: dict = request_json_url(f"https://www.imdb.com/{lang}/title/tt{imdb_id}/reference")
-            result = jmespath.search('props.pageProps.mainColumnData.plot.plotText.plainText', raw_json_fr)
-            plots.add(result.replace('"', "'")) if result is not None else None
+def get_plot(imdb_id: str) -> str:
+    plot_list_str = ''
+    try:
+        plots: set[str] = set()
+        imdb_id, lang = normalize_imdb_id(imdb_id)
+        raw_json: dict = request_json_url(f"https://www.imdb.com/{lang}/title/tt{imdb_id}/reference")
+        result = jmespath.search('props.pageProps.mainColumnData.plot.plotText.plainText', raw_json)
+        plots.add(result.replace('"', "'")) if result is not None else None
+        for locale in raw_json['locales']:
+            if locale.rfind('fr') != -1:
+                set_locale(locale.lower())
+                imdb_id, lang = normalize_imdb_id(imdb_id)
+                raw_json_fr: dict = request_json_url(f"https://www.imdb.com/{lang}/title/tt{imdb_id}/reference")
+                result = jmespath.search('props.pageProps.mainColumnData.plot.plotText.plainText', raw_json_fr)
+                plots.add(result.replace('"', "'")) if result is not None else None
 
-    plot_list = sorted(list(plots))
-    plot_list_str: str = ''
-    for plot in plot_list:
-        plot_list_str = f'{plot_list_str}{plot}\n\n'
-    plot_list_str = plot_list_str[0:len(plot_list_str) - 2] if len(plot_list_str) > 0 else None
+        plot_list = sorted(list(plots))
+        plot_list_str: str = ''
+        for plot in plot_list:
+            plot_list_str = f'{plot_list_str}{plot}\n\n'
+        plot_list_str = plot_list_str[0:len(plot_list_str) - 2] if len(plot_list_str) > 0 else None
+    except HTTPError as ex:
+        log.error(ex)
+        log.error(traceback.format_exc())
     return plot_list_str
 
 
 def populate(thread_index: int, imdb_id: str | None, title: str) -> dict[str, Any]:
     try:
         if imdb_id:
+            log.info(f'\t\tpopulate thread: {thread_index}, {imdb_id}, {title}')
             movie_detail: MovieDetail | None = get_movie(imdb_id)
             if movie_detail:
                 # print(type(get_akas(imdb_id).akas))
@@ -209,7 +205,7 @@ def populate(thread_index: int, imdb_id: str | None, title: str) -> dict[str, An
                         "main.rating": movie_detail.rating if movie_detail.rating else 0.0,
                         "main.year": str(movie_detail.year),
                         "main.duration": movie_detail.duration,
-                        "plot.plot": get_fr_plot(imdb_id),
+                        "plot.plot": get_plot(imdb_id),
                         "plot.synopsis": movie_detail.synopses,
                         "main.country codes": [x.lower() for x in movie_detail.country_codes] if movie_detail.country_codes else [],
                         'is Series': movie_detail.is_series(),
@@ -304,19 +300,17 @@ def spawn(thread_index: int, path: str, titles: list[str], result_queue: Queue):
             except Exception:
                 pass  # No dot and extension
 
-            # try:
             imdb_id: str | None = load_data(thread_index, path, title)
             prop: dict[str, Any] = populate(thread_index, imdb_id, title)
-            # finally:
+            log.info(f'spawn, {imdb_id}, {title}, prop size:{len(prop)}')
             result_queue.put({title: prop})
-            log.info(f"\t\tid: {thread_index} {i}/{size}, found: {title} &&&&&&&&")
+            result_queue.task_done()
+            log.info(f"\t\tid: {thread_index} {i}/{size}, found: {title}")
 
         log.info(f"\tid: {thread_index} ended")
     except Exception as ex:
         log.error(f"\tid: {thread_index} 7 ERROR - ************** IMDbError ************** thread_id: {thread_index}, {ex}: {titles}")
         log.error(traceback.format_exc())
-    finally:
-        result_queue.task_done()
 
 
 def args_search(path: str, files: list[str]):
@@ -366,16 +360,30 @@ def args_search(path: str, files: list[str]):
         log.warning("Starting threads")
         for thread in threads:
             thread.start()
-        log.warning("Waiting join queue....")
-        result_queue.join()
+
         log.warning("Waiting join threads....")
         for thread in threads:
             thread.join(60)
         log.warning("All tasks has been finished")
 
+        log.warning("Waiting join queue....")
+        result_queue.join()
+        # result_queue.all_tasks_done()
+
         log.warning(f"1 Collecting data, queue #: {result_queue.qsize()}/{file_count}")
-        while not result_queue.empty():
-            props.update(result_queue.get())
+        while True:
+            item: None | dict = None
+            try:
+                item = result_queue.get(timeout=1, block=True)
+            except Empty as e:
+                log.error(f"Empty result queue: {e}")
+            if item is None:
+                log.error(f"item is None")
+                # If you break here without processing, but call task_done outside, or call it here AND outside, it causes an unbalance.
+                break
+            props.update(item)
+
+
         log.warning(f"2 Collecting data, keys: {len(props.keys())}/{file_count}, {list(props.keys())}")
 
         for i in range(1, 3):

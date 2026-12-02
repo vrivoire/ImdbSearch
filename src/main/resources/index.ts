@@ -25,7 +25,7 @@ function insertAll(film: any, audioFlags: string, subTitlesFlags: string, langua
     }
     var name = film.mainTitle === null ? (film.name === null ? '' : film.name) : film.mainTitle;
     var year = film.mainYear === null ? '' : film.mainYear;
-    var alloCine = `https://www.allocine.fr/rechercher/?q=${(name + ' ' + year).replaceAll(" ", "+")}`;
+    var alloCine = `https://www.allocine.fr/rechercher/?q=${(name).replaceAll(" ", "+")}`;
     var rottenTomatoes = `https://www.rottentomatoes.com/search?search=${encodeURIComponent(name + ' ' + year)}`;
 
     var str: string = `
@@ -259,7 +259,14 @@ function fillTabs() {
         }
     }
     try {
-        var jsonByLength: Record<string, any> = jsonByDate.toSorted((a, b) => b.runtimeHM.localeCompare(a.runtimeHM));
+        const jsonByLength: Record<string, any>[] = jsonByDate.toSorted((a, b) => {
+			const valA = a.runtimeHM;
+			const valB = b.runtimeHM;
+			if (valA === null && valB === null) return 0;
+			if (valA === null) return 1;
+			if (valB === null) return -1;
+			return valB.localeCompare(valA);
+		});
         var textByLength: string = populate(jsonByLength);
     } catch (error) {
         console.log("Error:", error.status);

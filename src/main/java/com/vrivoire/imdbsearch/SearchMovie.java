@@ -421,7 +421,7 @@ public class SearchMovie {
 				}
 
 				mediaPlayerComponent.mediaPlayer().media().prepare(path);
-				LOG.info("\t" + nameYearBean.getFile().getName() + " isParsed: " + mediaPlayerComponent.mediaPlayer().media().parsing().parse());
+
 				mediaPlayerComponent.mediaPlayer().events().addMediaEventListener(new MediaEventAdapter() {
 
 					@Override
@@ -517,6 +517,7 @@ public class SearchMovie {
 
 					}
 				});
+				LOG.info("\t" + nameYearBean.getFile().getName() + " isParsed: " + mediaPlayerComponent.mediaPlayer().media().parsing().parse());
 			} catch (Throwable ex) {
 				LOG.error("\t" + nameYearBean.getFile().getName() + " " + ex.getMessage(), ex);
 				isError = true;
